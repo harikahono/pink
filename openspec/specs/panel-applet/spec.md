@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the COSMIC panel applet that owns the Pink server for the login session and gives one-click access to the phone QR code, the server URL, and the drops folder.
+Defines the COSMIC panel applet that observes the Pink server, shows one-click access to the phone QR code, the server status, and the drops folder, and never owns the server lifecycle.
 
 ## Requirements
 
@@ -17,27 +17,37 @@ The applet SHALL install as a user-level COSMIC panel applet with app ID `io.git
 - **WHEN** the applet is added to the panel
 - **THEN** the panel shows the symbolic Pink icon tinted to the current COSMIC theme
 
-### Requirement: Applet owns the server lifecycle
-The applet SHALL launch the `pink` server binary as a child process when the applet starts and SHALL ensure the server terminates when the applet process ends. The server SHALL run for the login session without a systemd unit, and the applet SHALL restart it only if it exits unexpectedly while the applet is still running.
+### Requirement: Applet reflects server state
+The applet SHALL NOT launch or own the `pink` server; the server lifecycle belongs to
+the user service defined in `server-lifecycle`. The applet SHALL read the token from
+`~/.config/pink/token`, probe the server at `http://127.0.0.1:7465/` to determine its
+status, and SHALL NOT offer a start or stop server control.
 
-#### Scenario: Server starts with applet
-- **WHEN** the panel launches the applet after login
-- **THEN** a `pink` server process is running on port `7465`
+#### Scenario: Removing the applet keeps the server running
+- **WHEN** the applet is removed from the panel while the user service is enabled
+- **THEN** the `pink` server keeps running on port `7465`
 
-#### Scenario: Server dies with applet
-- **WHEN** the applet process exits or is removed from the panel
-- **THEN** the `pink` server process terminates and port `7465` is released
+#### Scenario: Applet starts no server
+- **WHEN** the panel launches the applet
+- **THEN** the applet spawns no `pink` process; it only reads the token file and probes the server
 
-#### Scenario: Crashed server is restarted
-- **WHEN** the server exits unexpectedly while the applet is still running
-- **THEN** the applet starts a new server process
+#### Scenario: Service not enabled is not hidden
+- **WHEN** the panel launches the applet and nothing answers the probe
+- **THEN** the applet shows its error state and the popup explains that the server is not running
 
 ### Requirement: Panel icon shows server state
-The applet SHALL show a normal icon while the server is running and a distinct state when the server failed to start or exited repeatedly, such as when port `7465` is in use. The error state SHALL NOT be silent.
+The applet SHALL show a normal icon while the probe to `http://127.0.0.1:7465/`
+succeeds and a distinct error state when the server is unreachable, such as the user
+service not being enabled or port `7465` held by a non-Pink process. The error state
+SHALL NOT be silent.
 
 #### Scenario: Failed start is visible
-- **WHEN** the server cannot start because port `7465` is already in use
-- **THEN** the panel icon changes to an error state and the popup shows a message that port `7465` is in use
+- **WHEN** the server is unreachable because the user service is not enabled or port `7465` is held by another process
+- **THEN** the panel icon changes to the error state and the popup shows a message that the server is not running
+
+#### Scenario: Running service shows the normal icon
+- **WHEN** the Pink user service is running and the probe to `http://127.0.0.1:7465/` succeeds
+- **THEN** the panel shows the normal Pink icon
 
 ### Requirement: Popup shows QR from the active address
 Opening the applet popup SHALL display a scannable QR code encoding `http://<ip>:7465/?t=<token>`, where `<ip>` is the non-loopback IPv4 address of the interface used for the default route and `<token>` is read from `~/.config/pink/token`. The applet SHALL select this address automatically and SHALL NOT ask the user to choose an interface. The popup SHALL NOT print the URL or token as text.

@@ -28,7 +28,7 @@
 
 ## 6. Verifikasi integrasi
 
-- [ ] 6.1 Alur penuh di mesin ini: install → service jalan → applet panel icon normal → scan QR → upload file → notifikasi muncul; lalu hapus applet dari panel → server tetap jalan. Verifikasi: semua langkah terjadi.
+- [x] 6.1 Alur penuh di mesin ini: install → service jalan → applet panel icon normal → scan QR → upload file → notifikasi muncul; lalu hapus applet dari panel → server tetap jalan. Verifikasi: semua langkah terjadi.
 - [x] 6.2 `cargo test --workspace` + `cargo clippy --workspace --all-targets -- -D warnings` nol warning. Verifikasi: kedua perintah exit 0.
 
 ## Workflow follow-up
