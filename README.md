@@ -15,17 +15,20 @@ no internet round-trip — files land as plain files in `~/Drops/YYYY-MM-DD/`.
 ## How it works
 
 ```text
-Phone (Chrome)            Laptop: pink-applet (COSMIC panel)        pink server :7465
+Phone (Chrome)            Laptop: pink.service (systemd user)        pink server :7465
     |                             |                                       |
-    | scan QR in popup ---------->| spawns child process (dies with it) ->|
+    | scan QR in applet popup --->| reads token + LAN IP, probes server   |
     |  GET /?t=<token>            |                                       | sets HttpOnly cookie
     |  POST /upload (batch)       |                                       | -> ~/Drops/YYYY-MM-DD/
     |  GET /api/files, /f/...     |                                       | + notify-send
     |                             |  [Buka di browser] -> xdg-open        |
 ```
 
-- The applet owns the server for the login session and computes the LAN address from the
-  default route; the QR encodes `http://<ip>:7465/?t=<token>`.
+- A **systemd user service** owns the server: it starts at login, restarts on crash
+  (`Restart=on-failure`), and keeps port `7465`. The COSMIC panel applet is an observer:
+  it reads the token, computes the LAN address from the default route, shows the QR
+  (`http://<ip>:7465/?t=<token>`), and probes `http://127.0.0.1:7465/` for its status
+  icon. Removing the applet does **not** stop the server.
 - Every data route requires the session cookie obtained by scanning the QR. Uploads are
   sanitized (`dirname` stripped, control chars dropped), deduplicated as `name (1).ext`,
   written atomically, and capped at 50 MB per request.
@@ -51,43 +54,57 @@ Phone (Chrome)            Laptop: pink-applet (COSMIC panel)        pink server 
 
 ## Requirements
 
-- Pop!_OS 24.04 with COSMIC (Wayland), or another Linux desktop — the server works anywhere,
-  the panel applet is COSMIC-only.
-- Rust via [rustup](https://rustup.rs) (`rustc` 1.93+).
-- Build dependencies for libcosmic:
+- Any Linux desktop with a systemd user session — the server runs anywhere; the panel
+  applet is COSMIC-only.
+- Phone and laptop on the same network: home WiFi, or the laptop connected to the phone's
+  hotspot.
+- No Rust toolchain needed for the prebuilt install. Building from source needs Rust via
+  [rustup](https://rustup.rs) (`rustc` 1.93+) and the libcosmic build dependencies:
   ```bash
   sudo apt install libwayland-dev libxkbcommon-dev pkg-config cmake \
     libfontconfig-dev libfreetype-dev libexpat1-dev just libnotify-bin potrace
   ```
-- Phone and laptop on the same network: home WiFi, or the laptop connected to the phone's
-  hotspot.
 
 ## Installation
 
-User-level install (no root):
+Install the latest release (binaries, systemd user service, applet files):
 
 ```bash
-just install
+curl -fsSL https://raw.githubusercontent.com/harikahono/pink/main/scripts/install.sh | sh
 ```
 
-This builds both binaries in release mode and installs them under `~/.local`:
+This installs under `~/.local` and enables the user service:
 
 ```text
 ~/.local/bin/pink
 ~/.local/bin/pink-applet
+~/.config/systemd/user/pink.service        (enabled, running)
 ~/.local/share/applications/io.github.harikahono.Pink.desktop
 ~/.local/share/metainfo/io.github.harikahono.Pink.metainfo.xml
 ~/.local/share/icons/hicolor/256x256/apps/io.github.harikahono.Pink.png
 ~/.local/share/icons/hicolor/scalable/apps/io.github.harikahono.Pink-symbolic.svg
 ```
 
-Then add the applet: **COSMIC Settings → Desktop → Panel → Configure panel applets → Add
-applet → Pink**. Removing the applet stops the server and releases port `7465`.
+From source (developers): `just install` builds both binaries in release mode and
+performs the same install steps, including enabling the service.
 
-To remove everything:
+Then add the applet: **COSMIC Settings → Desktop → Panel → Configure panel applets → Add
+applet → Pink**. Removing the applet does not stop the server.
+
+To remove everything (keeps `~/Drops` and your token):
 
 ```bash
-just uninstall
+curl -fsSL https://raw.githubusercontent.com/harikahono/pink/main/scripts/uninstall.sh | sh
+# or, from source: just uninstall
+```
+
+## Troubleshooting
+
+```bash
+systemctl --user status pink         # is the server running?
+journalctl --user -u pink -n 50      # recent logs (port conflicts show here)
+systemctl --user restart pink        # pick up a new binary or clear a stuck state
+systemctl --user stop pink           # stop the server (removal is on next login)
 ```
 
 ## Usage
@@ -124,10 +141,10 @@ Everything is fixed by design; change the constants and rebuild if you need diff
 
 | Setting | Value | Where |
 |---|---|---|
-| Port | `7465` | `pink/src/main.rs`, `pink-applet/src/main.rs` |
+| Port | `7465` | `pink/src/lib.rs` |
 | Drops folder | `~/Drops/<YYYY-MM-DD>/` | `pink/src/main.rs` (`drops_dir`) |
 | Token | 256-bit hex in `~/.config/pink/token` | `pink/src/auth.rs` |
-| Max upload | 50 MB per request | `pink/src/main.rs` (`MAX_UPLOAD_BYTES`) |
+| Max upload | 50 MB per request | `pink/src/lib.rs` (`MAX_UPLOAD_BYTES`) |
 | App ID | `io.github.harikahono.Pink` | `pink-applet/src/main.rs`, `justfile` |
 | Accent color | `#FE2A85` | `pink/src/web/index.html` |
 
@@ -137,24 +154,29 @@ names are rejected. Dotfiles are never listed or served.
 ## Development
 
 ```bash
-cargo test --workspace          # auth, storage, routes, notifications
+cargo test --workspace          # auth, storage, routes, notifications, applet
 cargo run -p pink               # server only, prints "Pink listening on port 7465"
 cargo run -p pink-applet        # applet (needs COSMIC panel env; use just install instead)
 ```
+
+To run the applet while developing against `cargo run -p pink`, stop the service first
+(`systemctl --user stop pink`) so port `7465` is free.
 
 Repository layout:
 
 ```text
 pink/               axum server + embedded single-page UI (pink/src/web/index.html)
-pink-applet/        libcosmic panel applet (software-rendered, no wgpu)
+pink-applet/        libcosmic panel applet (software-rendered, no wgpu) + systemd unit
 assets/             logo source, raster icons, favicon, traced symbolic SVG
-openspec/           specs and the pink-mvp change (proposal, design, tasks)
-justfile            build / run / install / uninstall
+openspec/           specs and changes (proposal, design, tasks)
+scripts/            install.sh / uninstall.sh (release install without Rust)
+justfile            build / run / install / uninstall (source build)
 ```
 
 The first build pulls the libcosmic dependency tree (~500 MB into `~/.cargo`) and takes a
 few minutes; `cargo clean` afterwards frees several GB of `target/`. Specs live in
-`openspec/changes/pink-mvp/specs/` (`transfer-api`, `panel-applet`).
+`openspec/specs/` (`transfer-api`, `panel-applet`, plus the added capabilities in the
+latest change).
 
 > [!WARNING]
 > `pink` binds `0.0.0.0:7465` over plain HTTP. That is fine on a home WiFi or personal

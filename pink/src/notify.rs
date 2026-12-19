@@ -3,16 +3,7 @@ use std::process::Stdio;
 
 use tokio::process::Command;
 
-pub fn lang_is_id() -> bool {
-    for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-        if let Ok(value) = std::env::var(key) {
-            if !value.is_empty() {
-                return value.to_ascii_lowercase().starts_with("id");
-            }
-        }
-    }
-    false
-}
+use crate::lang_is_id;
 
 fn summary(id: bool, date: &str, files: &[String]) -> String {
     match (id, files) {

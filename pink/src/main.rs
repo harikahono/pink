@@ -1,7 +1,3 @@
-mod auth;
-mod notify;
-mod store;
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -13,15 +9,7 @@ use axum::{Json, Router, middleware};
 use serde::Deserialize;
 use tokio::io::AsyncWriteExt;
 
-pub const PORT: u16 = 7465;
-pub const MAX_UPLOAD_BYTES: usize = 50 * 1024 * 1024;
-
-#[derive(Clone)]
-pub struct AppState {
-    pub token: Arc<String>,
-    pub drops_dir: PathBuf,
-    pub notify_bin: String,
-}
+use pink::{AppState, MAX_UPLOAD_BYTES, PORT, auth, notify, store};
 
 const UNAUTH_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Pink</title>\
 <p>Open the QR code in the Pink panel applet and scan it to sign in.</p>";
@@ -238,7 +226,7 @@ async fn main() {
     let token = auth::load_or_create_token().expect("load or create token");
     let state = AppState {
         token: Arc::new(token),
-        drops_dir: auth::home_dir().join("Drops"),
+        drops_dir: pink::home_dir().join("Drops"),
         notify_bin: "notify-send".to_owned(),
     };
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", PORT)).await {

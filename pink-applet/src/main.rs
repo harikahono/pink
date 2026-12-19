@@ -1,7 +1,6 @@
-use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cosmic::iced::platform_specific::shell::wayland::commands::popup::{destroy_popup, get_popup};
 use cosmic::iced::{Alignment, Length, Limits, Subscription, window::Id};
@@ -9,38 +8,23 @@ use cosmic::prelude::*;
 use cosmic::widget;
 use cosmic::widget::qr_code;
 
-const PORT: u16 = 7465;
 const APP_ID: &str = "io.github.harikahono.Pink";
 
+#[derive(PartialEq)]
 enum ServerStatus {
     Running,
-    Failed(String),
+    Down,
 }
 
 struct Strings {
     folder: &'static str,
     browser: &'static str,
     no_token: &'static str,
-    error_prefix: &'static str,
-}
-
-fn locale_is_id(value: &str) -> bool {
-    value.to_ascii_lowercase().starts_with("id")
-}
-
-fn lang_is_id() -> bool {
-    for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-        if let Ok(value) = std::env::var(key) {
-            if !value.is_empty() {
-                return locale_is_id(&value);
-            }
-        }
-    }
-    false
+    server_down: &'static str,
 }
 
 fn strings() -> Strings {
-    strings_for(lang_is_id())
+    strings_for(pink::lang_is_id())
 }
 
 fn strings_for(id: bool) -> Strings {
@@ -48,37 +32,25 @@ fn strings_for(id: bool) -> Strings {
         Strings {
             folder: "Buka ~/Drops",
             browser: "Buka di browser",
-            no_token: "Token belum ada — server belum jalan.",
-            error_prefix: "Server gagal jalan",
+            no_token: "Token belum ada — jalankan Pink sekali.",
+            server_down: "Server Pink tidak jalan — jalankan: systemctl --user start pink",
         }
     } else {
         Strings {
             folder: "Open ~/Drops",
             browser: "Open in browser",
-            no_token: "No token yet — the server is not running.",
-            error_prefix: "Server failed to start",
+            no_token: "No token yet — run Pink once.",
+            server_down: "Pink server is not running — start it with: systemctl --user start pink",
         }
     }
 }
 
-fn home_dir() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
-}
-
-fn token_path() -> PathBuf {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home_dir().join(".config"));
-    config.join("pink/token")
-}
-
 fn drops_dir() -> PathBuf {
-    home_dir().join("Drops")
+    pink::home_dir().join("Drops")
 }
 
 fn read_token() -> Option<String> {
-    let token = std::fs::read_to_string(token_path()).ok()?;
+    let token = std::fs::read_to_string(pink::token_path()).ok()?;
     let token = token.trim();
     if token.is_empty() { None } else { Some(token.to_owned()) }
 }
@@ -95,36 +67,37 @@ fn local_ip() -> Option<Ipv4Addr> {
 fn bootstrap_url() -> Option<String> {
     let ip = local_ip()?;
     let token = read_token()?;
-    Some(format!("http://{ip}:{PORT}/?t={token}"))
+    Some(format!("http://{ip}:{}/?t={token}", pink::PORT))
 }
 
-fn server_bin() -> PathBuf {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(sibling) = exe.parent().map(|dir| dir.join("pink")) {
-            if sibling.is_file() {
-                return sibling;
-            }
-        }
+fn probe_addr(addr: SocketAddr) -> bool {
+    use std::io::{Read, Write};
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(200)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    if stream
+        .write_all(b"GET / HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
+        .is_err()
+    {
+        return false;
     }
-    PathBuf::from("pink")
+    let mut buf = [0u8; 512];
+    let n = stream.read(&mut buf).unwrap_or(0);
+    let body = String::from_utf8_lossy(&buf[..n]);
+    body.starts_with("HTTP/1.0 200") && body.contains("Pink")
 }
 
-fn spawn_server() -> std::io::Result<tokio::process::Child> {
-    let mut cmd = std::process::Command::new(server_bin());
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    #[cfg(unix)]
-    unsafe {
-        use std::os::unix::process::CommandExt;
-        let parent = libc::getpid();
-        cmd.pre_exec(move || {
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-            if libc::getppid() != parent {
-                libc::_exit(1);
-            }
-            Ok(())
-        });
+fn probe_status(addr: SocketAddr) -> ServerStatus {
+    if probe_addr(addr) {
+        ServerStatus::Running
+    } else {
+        ServerStatus::Down
     }
-    tokio::process::Command::from(cmd).spawn()
+}
+
+fn server_addr() -> SocketAddr {
+    SocketAddr::from((Ipv4Addr::LOCALHOST, pink::PORT))
 }
 
 fn open_with_xdg(target: &Path) {
@@ -151,9 +124,6 @@ fn action_button<'a>(
 pub struct AppModel {
     core: cosmic::Core,
     popup: Option<Id>,
-    child: Option<tokio::process::Child>,
-    started_at: Option<Instant>,
-    fail_count: u32,
     status: ServerStatus,
     url: Option<String>,
     qr: Option<qr_code::Data>,
@@ -169,19 +139,6 @@ pub enum Message {
 }
 
 impl AppModel {
-    fn start_server(&mut self) {
-        match spawn_server() {
-            Ok(child) => {
-                self.child = Some(child);
-                self.started_at = Some(Instant::now());
-                self.status = ServerStatus::Running;
-            }
-            Err(err) => {
-                self.status = ServerStatus::Failed(err.to_string());
-            }
-        }
-    }
-
     fn refresh_url(&mut self) {
         self.url = bootstrap_url();
         self.qr = self
@@ -209,14 +166,10 @@ impl cosmic::Application for AppModel {
         let mut app = AppModel {
             core,
             popup: None,
-            child: None,
-            started_at: None,
-            fail_count: 0,
-            status: ServerStatus::Running,
+            status: probe_status(server_addr()),
             url: None,
             qr: None,
         };
-        app.start_server();
         app.refresh_url();
         (app, Task::none())
     }
@@ -255,26 +208,7 @@ impl cosmic::Application for AppModel {
                 }
             }
             Message::Tick => {
-                if let Some(child) = self.child.as_mut() {
-                    if let Ok(Some(_)) = child.try_wait() {
-                        let uptime = self.started_at.map(|t| t.elapsed()).unwrap_or_default();
-                        self.child = None;
-                        if uptime >= Duration::from_secs(2) {
-                            self.fail_count = 0;
-                            self.start_server();
-                        } else {
-                            self.fail_count += 1;
-                            if self.fail_count >= 2 {
-                                self.status = ServerStatus::Failed(format!("port {PORT} in use"));
-                            } else {
-                                self.start_server();
-                            }
-                        }
-                        if matches!(self.status, ServerStatus::Running) {
-                            self.refresh_url();
-                        }
-                    }
-                }
+                self.status = probe_status(server_addr());
             }
             Message::OpenDrops => open_with_xdg(&drops_dir()),
             Message::OpenBrowser => {
@@ -288,7 +222,7 @@ impl cosmic::Application for AppModel {
 
     fn view(&self) -> Element<'_, Self::Message> {
         let icon = match self.status {
-            ServerStatus::Failed(_) => "dialog-error-symbolic",
+            ServerStatus::Down => "dialog-error-symbolic",
             ServerStatus::Running => "io.github.harikahono.Pink-symbolic",
         };
         self.core
@@ -328,9 +262,9 @@ impl cosmic::Application for AppModel {
             );
         }
 
-        if let ServerStatus::Failed(reason) = &self.status {
+        if self.status == ServerStatus::Down {
             children.push(
-                widget::text::body(format!("{}: {reason}", s.error_prefix))
+                widget::text::body(s.server_down)
                     .width(Length::Fill)
                     .align_x(Alignment::Center)
                     .into(),
@@ -374,21 +308,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn locale_detection() {
-        assert!(locale_is_id("id_ID.UTF-8"));
-        assert!(locale_is_id("ID"));
-        assert!(!locale_is_id("en_US.UTF-8"));
-        assert!(!locale_is_id("C"));
-        assert!(!locale_is_id(""));
-    }
-
-    #[test]
     fn strings_follow_locale() {
         let id = strings_for(true);
         assert_eq!(id.browser, "Buka di browser");
         assert_eq!(id.folder, "Buka ~/Drops");
+        assert!(id.server_down.contains("systemctl --user start pink"));
         let en = strings_for(false);
         assert_eq!(en.browser, "Open in browser");
         assert_eq!(en.folder, "Open ~/Drops");
+        assert!(en.server_down.contains("systemctl --user start pink"));
+    }
+
+    #[test]
+    fn probe_running_when_pink_answers() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(1) {
+                let mut s = stream.unwrap();
+                use std::io::Write;
+                let _ = s.write_all(
+                    b"HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n\r\n\
+                      <!doctype html><title>Pink</title><p>Open the QR code in the Pink panel applet</p>",
+                );
+            }
+        });
+        assert!(probe_status(addr) == ServerStatus::Running);
+    }
+
+    #[test]
+    fn probe_down_when_nothing_listens_or_other_server() {
+        let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let dead_addr = dead.local_addr().unwrap();
+        drop(dead);
+        assert!(probe_status(dead_addr) == ServerStatus::Down);
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let other_addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(1) {
+                let mut s = stream.unwrap();
+                use std::io::Write;
+                let _ = s.write_all(b"HTTP/1.0 200 OK\r\n\r\nhello");
+            }
+        });
+        assert!(probe_status(other_addr) == ServerStatus::Down);
     }
 }

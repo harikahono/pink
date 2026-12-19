@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -11,23 +11,6 @@ use rand::RngCore;
 use crate::AppState;
 
 pub const COOKIE_NAME: &str = "pink_token";
-
-pub fn token_path() -> PathBuf {
-    config_dir().join("pink/token")
-}
-
-fn config_dir() -> PathBuf {
-    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|s| !s.is_empty()) {
-        return PathBuf::from(xdg);
-    }
-    home_dir().join(".config")
-}
-
-pub fn home_dir() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .expect("HOME is not set")
-}
 
 pub fn generate_token() -> String {
     let mut bytes = [0u8; 32];
@@ -67,7 +50,7 @@ pub fn load_or_create_token_at(path: &Path) -> io::Result<String> {
 }
 
 pub fn load_or_create_token() -> io::Result<String> {
-    load_or_create_token_at(&token_path())
+    load_or_create_token_at(&crate::token_path())
 }
 
 pub fn constant_time_eq(a: &str, b: &str) -> bool {
@@ -108,6 +91,7 @@ pub async fn require_auth(State(state): State<AppState>, req: Request, next: Nex
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     fn tmp_path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("pink-test-{name}-{}", generate_token()))
