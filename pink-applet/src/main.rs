@@ -24,11 +24,15 @@ struct Strings {
     error_prefix: &'static str,
 }
 
+fn locale_is_id(value: &str) -> bool {
+    value.to_ascii_lowercase().starts_with("id")
+}
+
 fn lang_is_id() -> bool {
     for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(value) = std::env::var(key) {
             if !value.is_empty() {
-                return value.to_ascii_lowercase().starts_with("id");
+                return locale_is_id(&value);
             }
         }
     }
@@ -36,7 +40,11 @@ fn lang_is_id() -> bool {
 }
 
 fn strings() -> Strings {
-    if lang_is_id() {
+    strings_for(lang_is_id())
+}
+
+fn strings_for(id: bool) -> Strings {
+    if id {
         Strings {
             folder: "Buka ~/Drops",
             browser: "Buka di browser",
@@ -359,4 +367,28 @@ impl cosmic::Application for AppModel {
 
 fn main() -> cosmic::iced::Result {
     cosmic::applet::run::<AppModel>(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locale_detection() {
+        assert!(locale_is_id("id_ID.UTF-8"));
+        assert!(locale_is_id("ID"));
+        assert!(!locale_is_id("en_US.UTF-8"));
+        assert!(!locale_is_id("C"));
+        assert!(!locale_is_id(""));
+    }
+
+    #[test]
+    fn strings_follow_locale() {
+        let id = strings_for(true);
+        assert_eq!(id.browser, "Buka di browser");
+        assert_eq!(id.folder, "Buka ~/Drops");
+        let en = strings_for(false);
+        assert_eq!(en.browser, "Open in browser");
+        assert_eq!(en.folder, "Open ~/Drops");
+    }
 }
