@@ -14,15 +14,7 @@ no internet round-trip — files land as plain files in `~/Drops/YYYY-MM-DD/`.
 
 ## How it works
 
-```text
-Phone (Chrome)            Laptop: pink.service (systemd user)        pink server :7465
-    |                             |                                       |
-    | scan QR in applet popup --->| reads token + LAN IP, probes server   |
-    |  GET /?t=<token>            |                                       | sets HttpOnly cookie
-    |  POST /upload (batch)       |                                       | -> ~/Drops/YYYY-MM-DD/
-    |  GET /api/files, /f/...     |                                       | + notify-send
-    |                             |  [Buka di browser] -> xdg-open        |
-```
+![How Pink works](docs/how-it-works.png)
 
 - A **systemd user service** owns the server: it starts at login, restarts on crash
   (`Restart=on-failure`), and keeps port `7465`. The COSMIC panel applet is an observer:
@@ -168,6 +160,7 @@ Repository layout:
 pink/               axum server + embedded single-page UI (pink/src/web/index.html)
 pink-applet/        libcosmic panel applet (software-rendered, no wgpu) + systemd unit
 assets/             logo source, raster icons, favicon, traced symbolic SVG
+docs/               README diagram (how-it-works.png + editable .excalidraw)
 openspec/           specs and changes (proposal, design, tasks)
 scripts/            install.sh / uninstall.sh (release install without Rust)
 justfile            build / run / install / uninstall (source build)
