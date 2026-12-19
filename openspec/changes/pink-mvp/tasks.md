@@ -29,7 +29,7 @@
 ## 4. Integration and docs
 
 - [ ] 4.1 Run the end-to-end phone flow: add the applet to the panel, scan the popup QR with Android, add the page to the home screen, upload a screenshot batch, and confirm files land in `~/Drops/<today>/`, thumbnails and downloads work from phone and laptop, and the notification opens the day folder
-- [ ] 4.2 Update `README.md` for the final behavior (port `7465`, token login, `just install` steps, applet flow, superseded roadmap) and verify the documented steps match the actual commands
+- [x] 4.2 Update `README.md` for the final behavior (port `7465`, token login, `just install` steps, applet flow, superseded roadmap) and verify the documented steps match the actual commands
 - [ ] 4.3 Run `cargo test --workspace` and `openspec validate pink-mvp --strict` and verify both pass
 
 ## Workflow follow-up
