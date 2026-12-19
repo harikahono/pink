@@ -22,9 +22,9 @@
 
 ## 5. Artefak rilis + install script (phase 2)
 
-- [ ] 5.1 `.github/workflows/release.yml`: trigger tag `v*`, matrix `ubuntu-latest` + `ubuntu-24.04-arm`, apt deps libcosmic, cache cargo, build `pink` + `pink-applet` release, `SHA256SUMS`, publish release. Verifikasi: tag tes → release berisi 4 binary + checksum; `file` nunjukin arsitektur bener.
+- [x] 5.1 `.github/workflows/release.yml`: trigger tag `v*`, matrix `ubuntu-latest` + `ubuntu-24.04-arm`, apt deps libcosmic, cache cargo, build `pink` + `pink-applet` release, `SHA256SUMS`, publish release. Verifikasi: tag tes → release berisi 4 binary + checksum; `file` nunjukin arsitektur bener.
 - [x] 5.2 `scripts/install.sh` + `scripts/uninstall.sh`: deteksi `uname -m` (x86_64/aarch64, selain itu error), resolve newest release via GitHub API, verifikasi checksum, pasang binary+unit+desktop+icons (file list sama kayak justfile), `daemon-reload` + `enable --now`, warning kalau `notify-send`/`xdg-open` ilang, cek `command -v systemctl`. Verifikasi: uninstall lalu install di mesin ini → service jalan, applet files terpasang.
-- [ ] 5.3 README: headline install = `curl -fsSL .../install.sh | sh`; Requirements dipisah "pemakai" (tanpa rustup) vs "developer". Verifikasi: perintah di README jalan persis.
+- [x] 5.3 README: headline install = `curl -fsSL .../install.sh | sh`; Requirements dipisah "pemakai" (tanpa rustup) vs "developer". Verifikasi: perintah di README jalan persis.
 
 ## 6. Verifikasi integrasi
 
