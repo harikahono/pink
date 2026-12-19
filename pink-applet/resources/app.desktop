@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=Pink
+Comment=Local file drop between phone and laptop
+Type=Application
+Icon=io.github.harikahono.Pink
+Exec=pink-applet
+Terminal=false
+StartupNotify=true
+Categories=COSMIC
+Keywords=COSMIC;Pink;
+NoDisplay=true
+X-CosmicApplet=true
+X-CosmicHoverPopup=Auto
+MimeType=

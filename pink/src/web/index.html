@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FE2A85" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141013" media="(prefers-color-scheme: dark)">
+<title>Pink</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f7f4f5;
+    --surface: #ffffff;
+    --surface-hover: #fbf2f6;
+    --text: #1b1418;
+    --muted: #63555c;
+    --border: #e6dde1;
+    --border-strong: #d3c6cc;
+    --accent: #FE2A85;
+    --accent-ink: #2a0616;
+    --accent-soft: #fde3ee;
+    --danger: #b4233c;
+    --ok: #1d6b45;
+    --radius: 14px;
+    --radius-sm: 9px;
+    --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141013;
+      --surface: #1d171b;
+      --surface-hover: #271e24;
+      --text: #f4edf1;
+      --muted: #b3a3ab;
+      --border: #322830;
+      --border-strong: #463741;
+      --accent: #FE2A85;
+      --accent-ink: #2a0616;
+      --accent-soft: #3a1428;
+      --danger: #ff8fa3;
+      --ok: #7fd8a8;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 var(--font);
+    -webkit-font-smoothing: antialiased;
+    padding: max(20px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom));
+  }
+  ::selection { background: var(--accent); color: var(--accent-ink); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+  main { max-width: 680px; margin: 0 auto; }
+
+  header { display: flex; align-items: center; gap: 10px; margin: 4px 0 22px; }
+  header img { width: 32px; height: 32px; border-radius: 9px; display: block; }
+  header h1 { font-size: 1.25rem; font-weight: 650; letter-spacing: -0.01em; margin: 0; }
+
+  .dropzone {
+    background: var(--surface);
+    border: 1.5px dashed var(--border-strong);
+    border-radius: var(--radius);
+    padding: 26px 18px;
+    text-align: center;
+    transition: border-color 160ms ease, background-color 160ms ease;
+  }
+  .dropzone.dragging { border-color: var(--accent); background: var(--accent-soft); }
+  .dropzone p { margin: 0 0 14px; color: var(--muted); font-size: 0.95rem; text-wrap: balance; }
+  .btn {
+    appearance: none;
+    font: inherit;
+    font-weight: 600;
+    border: 0;
+    border-radius: 999px;
+    padding: 11px 22px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    cursor: pointer;
+    min-height: 44px;
+    transition: transform 120ms ease, filter 160ms ease;
+  }
+  .btn:hover { filter: brightness(1.06); }
+  .btn:active { transform: scale(0.98); }
+  .btn[disabled] { opacity: 0.55; cursor: default; transform: none; }
+
+  .upload-status { min-height: 22px; margin: 10px 2px 0; font-size: 0.9rem; color: var(--muted); }
+  .upload-status.ok { color: var(--ok); }
+  .upload-status.error { color: var(--danger); }
+  .progress { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; margin-top: 10px; }
+  .progress[hidden] { display: none; }
+  .progress-fill { height: 100%; width: 0%; background: var(--accent); border-radius: inherit; transition: width 120ms linear; }
+
+  .list-head { display: flex; align-items: baseline; justify-content: space-between; margin: 30px 2px 10px; }
+  .list-head h2 { font-size: 0.82rem; font-weight: 650; letter-spacing: 0.02em; color: var(--muted); margin: 0; text-transform: uppercase; }
+
+  .day { margin-bottom: 18px; }
+  .day h3 { font-size: 0.95rem; font-weight: 600; margin: 0 2px 8px; }
+  .files { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .files li + li { border-top: 1px solid var(--border); }
+  .file {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    color: inherit;
+    text-decoration: none;
+    min-height: 64px;
+    transition: background-color 140ms ease;
+  }
+  .file:hover { background: var(--surface-hover); }
+  .thumb {
+    width: 44px; height: 44px; flex: 0 0 44px;
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    object-fit: cover;
+    display: grid; place-items: center;
+    color: var(--muted);
+    overflow: hidden;
+  }
+  .thumb svg { width: 20px; height: 20px; display: block; }
+  .file-main { min-width: 0; display: grid; gap: 1px; }
+  .file-name { font-size: 0.95rem; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-meta { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  .state {
+    text-align: center;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 32px 20px;
+  }
+  .state img { width: 56px; height: 56px; border-radius: 14px; display: block; margin: 0 auto 12px; }
+  .state h3 { margin: 0 0 4px; font-size: 1rem; font-weight: 650; }
+  .state p { margin: 0; color: var(--muted); font-size: 0.9rem; text-wrap: balance; }
+  .state .btn { margin-top: 16px; }
+  .state.error h3 { color: var(--danger); }
+
+  .skeleton { height: 64px; border-top: 1px solid var(--border); background: linear-gradient(90deg, transparent, var(--surface-hover), transparent); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
+  .skeleton:first-child { border-top: 0; }
+  @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="/icon-192.png" alt="" width="32" height="32">
+    <h1>Pink</h1>
+  </header>
+
+  <section aria-labelledby="upload-label">
+    <div class="dropzone" id="dropzone">
+      <p id="upload-label" data-i18n="dropHint">Drag files here or pick them from your device.</p>
+      <button type="button" class="btn" id="pick" data-i18n="choose">Choose files</button>
+      <input type="file" id="input" multiple hidden>
+    </div>
+    <div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
+      <div class="progress-fill" id="progress-fill"></div>
+    </div>
+    <p class="upload-status" id="status" role="status" aria-live="polite"></p>
+  </section>
+
+  <div class="list-head">
+    <h2 data-i18n="recent">Received files</h2>
+  </div>
+
+  <div id="list" aria-live="polite"></div>
+</main>
+
+<script>
+(() => {
+  const STRINGS = {
+    en: {
+      dropHint: "Drag files here or pick them from your device.",
+      chose: "Choose files",
+      dropActive: "Drop to send",
+      uploading: "Sending",
+      uploaded: "sent",
+      uploadFailed: "Upload failed. Try again.",
+      tooLarge: "That is over 50 MB. Send fewer or smaller files.",
+      loading: "Loading",
+      recent: "Received files",
+      emptyTitle: "Nothing here yet",
+      emptyHint: "Files sent from your phone or laptop will show up here.",
+      listError: "Could not load files.",
+      retry: "Try again",
+      download: "Download",
+      maxHint: "Up to 50 MB per upload."
+    },
+    id: {
+      dropHint: "Tarik file ke sini atau pilih dari perangkat.",
+      chose: "Pilih file",
+      dropActive: "Lepas buat kirim",
+      uploading: "Mengirim",
+      uploaded: "terkirim",
+      uploadFailed: "Gagal mengirim. Coba lagi.",
+      tooLarge: "Ukurannya lewat 50 MB. Kirim lebih sedikit atau lebih kecil.",
+      loading: "Memuat",
+      recent: "File masuk",
+      emptyTitle: "Belum ada file",
+      emptyHint: "File yang dikirim dari hape atau laptop bakal muncul di sini.",
+      listError: "Daftar file gagal dimuat.",
+      retry: "Coba lagi",
+      download: "Unduh",
+      maxHint: "Maks 50 MB per kiriman."
+    }
+  };
+  const lang = (navigator.language || "en").toLowerCase().startsWith("id") ? "id" : "en";
+  const t = STRINGS[lang];
+  document.documentElement.lang = lang;
+
+  const $ = (id) => document.getElementById(id);
+  const dropzone = $("dropzone");
+  const input = $("input");
+  const pick = $("pick");
+  const statusEl = $("status");
+  const progress = $("progress");
+  const progressFill = $("progress-fill");
+  const listEl = $("list");
+
+  for (const el of document.querySelectorAll("[data-i18n]")) {
+    const key = el.dataset.i18n;
+    if (t[key]) el.textContent = t[key];
+  }
+  document.title = "Pink";
+
+  const IMAGE_RE = /\.(png|jpe?g|gif|webp|svg)$/i;
+  const DOC_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
+
+  function formatSize(bytes) {
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(bytes < 10240 ? 1 : 0) + " KB";
+    return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  }
+  function formatTime(secs) {
+    return new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-US", { hour: "2-digit", minute: "2-digit" }).format(new Date(secs * 1000));
+  }
+  function formatDay(iso) {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-US", { dateStyle: "full" }).format(new Date(y, m - 1, d));
+  }
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function renderState(title, hint, opts = {}) {
+    listEl.textContent = "";
+    const box = el("div", "state" + (opts.error ? " error" : ""));
+    if (opts.logo) {
+      const img = el("img");
+      img.src = "/icon-192.png";
+      img.alt = "";
+      img.width = 56; img.height = 56;
+      box.append(img);
+    }
+    box.append(el("h3", "", title), el("p", "", hint));
+    if (opts.action) {
+      const btn = el("button", "btn", opts.action.label);
+      btn.type = "button";
+      btn.addEventListener("click", opts.action.run);
+      box.append(btn);
+    }
+    listEl.append(box);
+  }
+
+  function renderSkeleton() {
+    listEl.textContent = "";
+    const ul = el("ul", "files");
+    ul.setAttribute("aria-busy", "true");
+    for (let i = 0; i < 3; i++) ul.append(el("li", "skeleton"));
+    listEl.append(ul);
+  }
+
+  function renderFiles(groups) {
+    if (!groups.length || groups.every((g) => !g.files.length)) {
+      renderState(t.emptyTitle, t.emptyHint, { logo: true });
+      return;
+    }
+    listEl.textContent = "";
+    for (const group of groups) {
+      if (!group.files.length) continue;
+      const day = el("section", "day");
+      day.append(el("h3", "", formatDay(group.date)));
+      const ul = el("ul", "files");
+      for (const file of group.files) {
+        if (typeof file.url !== "string" || !file.url.startsWith("/f/")) continue;
+        const li = el("li");
+        const a = el("a", "file");
+        a.href = file.url;
+        a.setAttribute("download", file.name);
+        a.setAttribute("aria-label", t.download + " " + file.name);
+        if (IMAGE_RE.test(file.name)) {
+          const img = el("img", "thumb");
+          img.src = file.url;
+          img.alt = "";
+          img.loading = "lazy";
+          img.decoding = "async";
+          img.width = 44; img.height = 44;
+          a.append(img);
+        } else {
+          const span = el("span", "thumb");
+          span.innerHTML = DOC_ICON; // static authored icon
+          a.append(span);
+        }
+        const main = el("span", "file-main");
+        main.append(el("span", "file-name", file.name),
+          el("span", "file-meta", formatSize(file.size) + " · " + formatTime(file.mtime)));
+        a.append(main);
+        li.append(a);
+        ul.append(li);
+      }
+      day.append(ul);
+      listEl.append(day);
+    }
+  }
+
+  async function loadFiles() {
+    if (!listEl.children.length) renderSkeleton();
+    try {
+      const res = await fetch("/api/files", { credentials: "same-origin" });
+      if (!res.ok) throw new Error("status " + res.status);
+      const data = await res.json();
+      renderFiles(data.groups || []);
+    } catch {
+      renderState(t.listError, "", { error: true, action: { label: t.retry, run: loadFiles } });
+    }
+  }
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.className = "upload-status" + (kind ? " " + kind : "");
+  }
+
+  function uploadFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    const form = new FormData();
+    for (const f of files) form.append("file", f, f.name);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/upload");
+    xhr.withCredentials = true;
+    xhr.upload.onprogress = (e) => {
+      progress.hidden = false;
+      if (!e.lengthComputable) return;
+      const pct = Math.round((e.loaded / e.total) * 100);
+      progressFill.style.width = pct + "%";
+      progress.setAttribute("aria-valuenow", String(pct));
+      setStatus(t.uploading + " " + files.length + " · " + pct + "%");
+    };
+    xhr.onload = () => {
+      progress.hidden = true;
+      progressFill.style.width = "0%";
+      if (xhr.status === 201) {
+        let count = files.length;
+        try { count = JSON.parse(xhr.responseText).files.length || count; } catch {}
+        setStatus(count + " " + t.uploaded, "ok");
+        loadFiles();
+      } else if (xhr.status === 413) {
+        setStatus(t.tooLarge, "error");
+      } else {
+        setStatus(t.uploadFailed, "error");
+      }
+      pick.disabled = false;
+    };
+    xhr.onerror = () => {
+      progress.hidden = true;
+      setStatus(t.uploadFailed, "error");
+      pick.disabled = false;
+    };
+    pick.disabled = true;
+    setStatus(t.uploading + " " + files.length + " · 0%");
+    progress.hidden = false;
+    xhr.send(form);
+  }
+
+  pick.addEventListener("click", () => input.click());
+  input.addEventListener("change", () => {
+    uploadFiles(input.files);
+    input.value = "";
+  });
+
+  let dragDepth = 0;
+  const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
+  window.addEventListener("dragenter", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth++;
+    dropzone.classList.add("dragging");
+    $("upload-label").textContent = t.dropActive;
+  });
+  window.addEventListener("dragover", (e) => {
+    if (hasFiles(e)) e.preventDefault();
+  });
+  window.addEventListener("dragleave", (e) => {
+    if (!hasFiles(e)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) {
+      dropzone.classList.remove("dragging");
+      $("upload-label").textContent = t.dropHint;
+    }
+  });
+  window.addEventListener("drop", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    dropzone.classList.remove("dragging");
+    $("upload-label").textContent = t.dropHint;
+    uploadFiles(e.dataTransfer.files);
+  });
+
+  loadFiles();
+})();
+</script>
+</body>
+</html>
