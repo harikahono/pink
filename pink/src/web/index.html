@@ -101,6 +101,14 @@
   .iconlike { appearance: none; border: 0; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; padding: 0; }
   .iconlike svg { width: 20px; height: 20px; display: block; }
   .iconlike:hover { color: var(--danger); background: var(--surface-hover); }
+  .linklike { appearance: none; border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.8rem; cursor: pointer; padding: 6px 8px; border-radius: 8px; }
+  .linklike:hover { color: var(--text); background: var(--surface-hover); }
+  .day-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .day-left h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .day-sel { display: inline-flex; align-items: center; cursor: pointer; }
+  .day-sel input { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+  .day-meta { margin-left: auto; padding-left: 8px; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .files li:has(.pick input:checked) { background: var(--surface-hover); }
 
   .day { margin-bottom: 18px; }
   .day-head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 8px; }
@@ -205,6 +213,7 @@
 <div class="selbar" id="selbar" hidden>
   <span id="selcount" aria-hidden="true"></span>
   <button type="button" class="btn danger" id="sel-del"></button>
+  <button type="button" class="linklike" id="sel-clear"></button>
 </div>
 
 <dialog id="modal">
@@ -237,12 +246,13 @@
       delete: "Delete",
       deleteFailed: "Delete failed. Try again.",
       select: "Select",
+      selectAllDay: "Select all files in this day",
+      clearSel: "Clear",
       deleteAll: "Delete all",
       selDelete: "Delete selected",
       cancel: "Cancel",
       deleted: "deleted",
       manyTitle: (n) => `Delete ${n} file${n === 1 ? "" : "s"}?`,
-      dayTitle: (d) => `Delete all files from ${d}?`,
       allTitle: () => "Delete all files?",
       maxHint: "Up to 50 MB per upload."
     },
@@ -264,12 +274,13 @@
       delete: "Hapus",
       deleteFailed: "Gagal menghapus. Coba lagi.",
       select: "Pilih",
+      selectAllDay: "Pilih semua file di hari ini",
+      clearSel: "Kosongkan",
       deleteAll: "Hapus semua",
       selDelete: "Hapus pilihan",
       cancel: "Batal",
       deleted: "dihapus",
       manyTitle: (n) => `Hapus ${n} file?`,
-      dayTitle: (d) => `Hapus semua file dari ${d}?`,
       allTitle: () => "Hapus semua file?",
       maxHint: "Maks 50 MB per kiriman."
     }
@@ -300,6 +311,8 @@
 
   const selected = new Set();
   let rendered = [];
+  let rowCbs = [];
+  let dayUpds = [];
 
   function namesLine(files) {
     const names = files.map((f) => f.name);
@@ -403,6 +416,8 @@
 
   function renderFiles(groups) {
     rendered = [];
+    rowCbs = [];
+    dayUpds = [];
     if (!groups.length || groups.every((g) => !g.files.length)) {
       selected.clear();
       updateSelbar();
@@ -419,16 +434,30 @@
       rendered.push(...files);
       const day = el("section", "day");
       const head = el("div", "day-head");
-      head.append(el("h3", "", formatDay(group.date)));
-      const dayDel = el("button", "iconlike");
-      dayDel.type = "button";
-      dayDel.innerHTML = TRASH_ICON;
-      dayDel.setAttribute("aria-label", t.deleteAll + " " + formatDay(group.date));
-      dayDel.title = dayDel.getAttribute("aria-label");
-      dayDel.addEventListener("click", () =>
-        askConfirm(t.dayTitle(formatDay(group.date)), namesLine(files), () => deleteFiles(files))
-      );
-      head.append(dayDel);
+      const left = el("div", "day-left");
+      const selLab = el("label", "day-sel");
+      const selCb = document.createElement("input");
+      selCb.type = "checkbox";
+      selCb.setAttribute("aria-label", t.selectAllDay + " " + formatDay(group.date));
+      const updDay = () => {
+        const s = files.filter((f) => selected.has(f.url)).length;
+        selCb.checked = files.length > 0 && s === files.length;
+        selCb.indeterminate = s > 0 && s < files.length;
+      };
+      dayUpds.push(updDay);
+      selCb.addEventListener("change", () => {
+        for (const f of files) {
+          if (selCb.checked) selected.add(f.url);
+          else selected.delete(f.url);
+        }
+        updDay();
+        updateSelbar();
+      });
+      selLab.append(selCb);
+      const unit = lang === "en" ? (files.length === 1 ? "file" : "files") : "file";
+      const total = files.reduce((s, f) => s + f.size, 0);
+      left.append(selLab, el("h3", "", formatDay(group.date)));
+      head.append(left, el("span", "day-meta", files.length + " " + unit + " · " + formatSize(total)));
       day.append(head);
       const ul = el("ul", "files");
       for (const file of files) {
@@ -441,9 +470,11 @@
         cb.addEventListener("change", () => {
           if (cb.checked) selected.add(file.url);
           else selected.delete(file.url);
+          updDay();
           updateSelbar();
         });
         lab.append(cb);
+        rowCbs.push(cb);
         const a = el("a", "file");
         a.href = file.url;
         a.setAttribute("download", file.name);
@@ -563,6 +594,14 @@
   selDel.addEventListener("click", () => {
     const files = rendered.filter((f) => selected.has(f.url));
     askConfirm(t.manyTitle(files.length), namesLine(files), () => deleteFiles(files));
+  });
+  const selClear = $("sel-clear");
+  selClear.textContent = t.clearSel;
+  selClear.addEventListener("click", () => {
+    selected.clear();
+    for (const cb of rowCbs) cb.checked = false;
+    for (const u of dayUpds) u();
+    updateSelbar();
   });
   input.addEventListener("change", () => {
     uploadFiles(input.files);

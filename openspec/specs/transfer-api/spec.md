@@ -140,7 +140,8 @@ An authenticated `DELETE /f/<date>/<name>` SHALL remove that file from `~/Drops/
 - **THEN** the file disappears from the list after the request succeeds
 
 ### Requirement: Embedded web UI supports upload and browsing
-The server SHALL serve an embedded single-page UI with a multi-file upload control that also accepts drag and drop, upload progress, and a file list grouped by date with image thumbnails, download links, and delete actions: per-file delete, ticked multi-select delete with a confirmation modal, and delete-all per day folder and globally. The UI SHALL follow the browser's language (Indonesian for `id*`, otherwise English) and color scheme (light or dark), using `#FE2A85` as the accent color. The UI SHALL NOT offer rename or full-screen preview.
+The server SHALL serve an embedded single-page UI with a multi-file upload control that also accepts drag and drop, upload progress, and a file list grouped by date with image thumbnails, download links, and delete actions: per-file delete, ticked multi-select delete (with a select-all checkbox
+per day folder) with a confirmation modal, and a global delete-all. The UI SHALL follow the browser's language (Indonesian for `id*`, otherwise English) and color scheme (light or dark), using `#FE2A85` as the accent color. The UI SHALL NOT offer rename or full-screen preview.
 
 #### Scenario: Upload and see new file
 - **WHEN** an authenticated user selects files in the UI and uploads them
@@ -151,7 +152,7 @@ The server SHALL serve an embedded single-page UI with a multi-file upload contr
 - **THEN** all ticked files are removed and the list refreshes
 
 #### Scenario: Delete all in one day
-- **WHEN** a user confirms delete-all on a day folder
+- **WHEN** a user ticks the day's select-all checkbox and confirms the delete modal
 - **THEN** every file of that date is removed and the empty day folder disappears
 
 #### Scenario: Language and theme follow device

@@ -33,8 +33,8 @@ no internet round-trip — files land as plain files in `~/Drops/YYYY-MM-DD/`.
 
 - **Phone → laptop**: pick or drag files, they land in `~/Drops/<date>/` with a thumbnail list.
 - **Laptop → phone**: the same page lists everything; tap an item to download it, tap
-  **×** on a row to delete that copy from `~/Drops`, or tick files for a confirmed
-  bulk delete — plus **Delete all** per day folder or globally. Your original file,
+  **×** on a row to delete that copy from `~/Drops`, or tick files (select-all per day
+  included) for a confirmed bulk delete — plus a global delete-all. Your original file,
   wherever it lives, is untouched.
 - **COSMIC panel applet** (Linux): QR popup, server status icon with error state, two
   actions — open the web UI in the XDG default browser or open `~/Drops`.
