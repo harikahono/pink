@@ -134,6 +134,7 @@
   .files { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
   .files li + li { border-top: 1px solid var(--border); }
   .files li { position: relative; }
+  .files li.removing { opacity: 0; transition: opacity 140ms ease; }
   .del { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); }
   .del[disabled] { opacity: 0.5; cursor: default; }
   .file {
@@ -214,7 +215,7 @@
     </button>
   </div>
 
-  <div id="list" aria-live="polite"></div>
+  <div id="list"></div>
 </main>
 
 <div class="selbar" id="selbar" hidden>
@@ -320,6 +321,8 @@
   let rendered = [];
   let rowCbs = [];
   let dayUpds = [];
+  let rowByurl = new Map();
+  let deleting = false;
 
   function namesLine(files) {
     const names = files.map((f) => f.name);
@@ -346,6 +349,15 @@
   }
 
   async function deleteFiles(files) {
+    if (deleting || !files.length) return;
+    deleting = true;
+    for (const f of files) {
+      const li = rowByurl.get(f.url);
+      if (li) li.classList.add("removing");
+    }
+    selbar.hidden = true; // selection committed
+    const rm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!rm) await new Promise((r) => setTimeout(r, 140));
     let ok = 0;
     let fail = 0;
     for (const f of files) {
@@ -357,6 +369,7 @@
         fail++;
       }
     }
+    deleting = false;
     selected.clear();
     updateSelbar();
     setStatus(fail ? t.deleteFailed : ok + " " + t.deleted, fail ? "error" : "ok");
@@ -425,6 +438,7 @@
     rendered = [];
     rowCbs = [];
     dayUpds = [];
+    rowByurl = new Map();
     if (!groups.length || groups.every((g) => !g.files.length)) {
       selected.clear();
       updateSelbar();
@@ -469,6 +483,7 @@
       const ul = el("ul", "files");
       for (const file of files) {
         const li = el("li");
+        rowByurl.set(file.url, li);
         const lab = el("label", "pick");
         const cb = document.createElement("input");
         cb.type = "checkbox";
@@ -508,19 +523,7 @@
         del.innerHTML = TRASH_ICON;
         del.setAttribute("aria-label", t.delete + " " + file.name);
         del.title = del.getAttribute("aria-label");
-        del.addEventListener("click", () => {
-          del.disabled = true;
-          fetch(file.url, { method: "DELETE", credentials: "same-origin" })
-            .then((res) => {
-              if (!res.ok) throw new Error("status " + res.status);
-              setStatus(1 + " " + t.deleted, "ok");
-              loadFiles();
-            })
-            .catch(() => {
-              setStatus(t.deleteFailed, "error");
-              del.disabled = false;
-            });
-        });
+        del.addEventListener("click", () => deleteFiles([file]));
         li.append(lab, a, del);
         ul.append(li);
       }
