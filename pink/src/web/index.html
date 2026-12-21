@@ -97,9 +97,28 @@
 
   .list-head { display: flex; align-items: baseline; justify-content: space-between; margin: 30px 2px 10px; }
   .list-head h2 { font-size: 0.82rem; font-weight: 650; letter-spacing: 0.02em; color: var(--muted); margin: 0; text-transform: uppercase; }
+  .linklike { appearance: none; border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.8rem; cursor: pointer; padding: 4px 8px; border-radius: 8px; }
+  .linklike:hover { color: var(--danger); background: var(--surface-hover); }
 
   .day { margin-bottom: 18px; }
-  .day h3 { font-size: 0.95rem; font-weight: 600; margin: 0 2px 8px; }
+  .day-head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 8px; }
+  .day-head h3 { font-size: 0.95rem; font-weight: 600; margin: 0; }
+  .pick { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); display: flex; }
+  .pick input { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+  .selbar {
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 5;
+    display: flex; gap: 12px; align-items: center;
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 999px;
+    padding: 8px 10px 8px 18px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  }
+  .selbar[hidden] { display: none; }
+  .selbar span { font-weight: 650; font-variant-numeric: tabular-nums; }
+  dialog { border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); padding: 20px; max-width: 340px; }
+  dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+  dialog h3 { margin: 0 0 6px; font-size: 1.05rem; }
+  dialog p { margin: 0 0 16px; color: var(--muted); font-size: 0.9rem; word-break: break-word; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
+  .btn.ghost { background: var(--surface-hover); color: var(--text); }
   .files { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
   .files li + li { border-top: 1px solid var(--border); }
   .files li { position: relative; }
@@ -115,7 +134,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 10px 52px 10px 12px;
+    padding: 10px 52px 10px 44px;
     color: inherit;
     text-decoration: none;
     min-height: 64px;
@@ -179,10 +198,25 @@
 
   <div class="list-head">
     <h2 data-i18n="recent">Received files</h2>
+    <button type="button" class="linklike" id="del-all" data-i18n="deleteAll" hidden></button>
   </div>
 
   <div id="list" aria-live="polite"></div>
 </main>
+
+<div class="selbar" id="selbar" hidden>
+  <span id="selcount" aria-hidden="true"></span>
+  <button type="button" class="btn" id="sel-del"></button>
+</div>
+
+<dialog id="modal">
+  <h3 id="modal-title"></h3>
+  <p id="modal-body"></p>
+  <div class="modal-actions">
+    <button type="button" class="btn ghost" id="modal-cancel"></button>
+    <button type="button" class="btn" id="modal-ok"></button>
+  </div>
+</dialog>
 
 <script>
 (() => {
@@ -204,6 +238,14 @@
       download: "Download",
       delete: "Delete",
       deleteFailed: "Delete failed. Try again.",
+      select: "Select",
+      deleteAll: "Delete all",
+      selDelete: "Delete selected",
+      cancel: "Cancel",
+      deleted: "deleted",
+      manyTitle: (n) => `Delete ${n} file${n === 1 ? "" : "s"}?`,
+      dayTitle: (d) => `Delete all files from ${d}?`,
+      allTitle: () => "Delete all files?",
       maxHint: "Up to 50 MB per upload."
     },
     id: {
@@ -223,6 +265,14 @@
       download: "Unduh",
       delete: "Hapus",
       deleteFailed: "Gagal menghapus. Coba lagi.",
+      select: "Pilih",
+      deleteAll: "Hapus semua",
+      selDelete: "Hapus pilihan",
+      cancel: "Batal",
+      deleted: "dihapus",
+      manyTitle: (n) => `Hapus ${n} file?`,
+      dayTitle: (d) => `Hapus semua file dari ${d}?`,
+      allTitle: () => "Hapus semua file?",
       maxHint: "Maks 50 MB per kiriman."
     }
   };
@@ -238,6 +288,60 @@
   const progress = $("progress");
   const progressFill = $("progress-fill");
   const listEl = $("list");
+  const selbar = $("selbar");
+  const selcount = $("selcount");
+  const selDel = $("sel-del");
+  const delAll = $("del-all");
+  const modal = $("modal");
+  const modalTitle = $("modal-title");
+  const modalBody = $("modal-body");
+  const modalOk = $("modal-ok");
+  const modalCancel = $("modal-cancel");
+
+  const selected = new Set();
+  let rendered = [];
+
+  function namesLine(files) {
+    const names = files.map((f) => f.name);
+    return names.slice(0, 6).join(", ") + (names.length > 6 ? ` +${names.length - 6}` : "");
+  }
+
+  function updateSelbar() {
+    selbar.hidden = selected.size === 0;
+    selcount.textContent = String(selected.size);
+    selDel.textContent = t.selDelete;
+  }
+
+  function askConfirm(title, body, run) {
+    modalTitle.textContent = title;
+    modalBody.textContent = body;
+    modalOk.textContent = t.delete;
+    modalCancel.textContent = t.cancel;
+    modalOk.onclick = () => {
+      modal.close();
+      run();
+    };
+    modalCancel.onclick = () => modal.close();
+    modal.showModal();
+  }
+
+  async function deleteFiles(files) {
+    let ok = 0;
+    let fail = 0;
+    for (const f of files) {
+      try {
+        const res = await fetch(f.url, { method: "DELETE", credentials: "same-origin" });
+        if (res.ok) ok++;
+        else fail++;
+      } catch {
+        fail++;
+      }
+    }
+    selected.clear();
+    updateSelbar();
+    setStatus(fail ? t.deleteFailed : ok + " " + t.deleted, fail ? "error" : "ok");
+    loadFiles();
+  }
 
   for (const el of document.querySelectorAll("[data-i18n]")) {
     const key = el.dataset.i18n;
@@ -297,19 +401,45 @@
   }
 
   function renderFiles(groups) {
+    rendered = [];
     if (!groups.length || groups.every((g) => !g.files.length)) {
+      selected.clear();
+      updateSelbar();
+      delAll.hidden = true;
       renderState(t.emptyTitle, t.emptyHint, { logo: true });
       return;
     }
     listEl.textContent = "";
     for (const group of groups) {
       if (!group.files.length) continue;
+      const files = group.files.filter(
+        (f) => typeof f.url === "string" && f.url.startsWith("/f/")
+      );
+      rendered.push(...files);
       const day = el("section", "day");
-      day.append(el("h3", "", formatDay(group.date)));
+      const head = el("div", "day-head");
+      head.append(el("h3", "", formatDay(group.date)));
+      const dayDel = el("button", "linklike", t.deleteAll);
+      dayDel.type = "button";
+      dayDel.addEventListener("click", () =>
+        askConfirm(t.dayTitle(formatDay(group.date)), namesLine(files), () => deleteFiles(files))
+      );
+      head.append(dayDel);
+      day.append(head);
       const ul = el("ul", "files");
-      for (const file of group.files) {
-        if (typeof file.url !== "string" || !file.url.startsWith("/f/")) continue;
+      for (const file of files) {
         const li = el("li");
+        const lab = el("label", "pick");
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = selected.has(file.url);
+        cb.setAttribute("aria-label", t.select + " " + file.name);
+        cb.addEventListener("change", () => {
+          if (cb.checked) selected.add(file.url);
+          else selected.delete(file.url);
+          updateSelbar();
+        });
+        lab.append(cb);
         const a = el("a", "file");
         a.href = file.url;
         a.setAttribute("download", file.name);
@@ -331,7 +461,6 @@
         main.append(el("span", "file-name", file.name),
           el("span", "file-meta", formatSize(file.size) + " · " + formatTime(file.mtime)));
         a.append(main);
-        li.append(a);
         const del = el("button", "del");
         del.type = "button";
         del.textContent = "×";
@@ -348,12 +477,17 @@
               del.disabled = false;
             });
         });
-        li.append(a, del);
+        li.append(lab, a, del);
         ul.append(li);
       }
       day.append(ul);
       listEl.append(day);
     }
+    delAll.hidden = false;
+    for (const u of [...selected]) {
+      if (!rendered.some((f) => f.url === u)) selected.delete(u);
+    }
+    updateSelbar();
   }
 
   async function loadFiles() {
@@ -417,6 +551,13 @@
   }
 
   pick.addEventListener("click", () => input.click());
+  delAll.addEventListener("click", () =>
+    askConfirm(t.allTitle(), namesLine(rendered), () => deleteFiles(rendered))
+  );
+  selDel.addEventListener("click", () => {
+    const files = rendered.filter((f) => selected.has(f.url));
+    askConfirm(t.manyTitle(files.length), namesLine(files), () => deleteFiles(files));
+  });
   input.addEventListener("change", () => {
     uploadFiles(input.files);
     input.value = "";
