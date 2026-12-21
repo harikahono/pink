@@ -220,8 +220,8 @@ justfile            build / run / install / uninstall (source build, Linux)
 
 The first build pulls the libcosmic dependency tree (~500 MB into `~/.cargo`) and takes a
 few minutes; `cargo clean` afterwards frees several GB of `target/`. Specs live in
-`openspec/specs/` (`transfer-api`, `panel-applet`, plus the added capabilities in the
-latest change).
+`openspec/specs/` (`transfer-api`, `panel-applet`, `server-lifecycle`, `distribution`;
+`portable-core` and `qr-access` arrive when `pink-all-os` is archived).
 
 > [!WARNING]
 > `pink` binds `0.0.0.0:7465` over plain HTTP. That is fine on a home WiFi or personal
