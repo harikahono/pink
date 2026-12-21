@@ -1,9 +1,28 @@
-use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::path::Path;
 
-use tokio::process::Command;
+use notify_rust::{Notification, NotificationResponse};
 
 use crate::lang_is_id;
+
+pub const APP_ID: &str = "io.github.harikahono.Pink";
+
+pub trait Notifier: Send + Sync {
+    fn notify_batch(&self, date: &str, files: &[String], day_dir: &Path);
+}
+
+pub struct NativeNotifier;
+
+impl Notifier for NativeNotifier {
+    fn notify_batch(&self, date: &str, files: &[String], day_dir: &Path) {
+        notify_batch(date, files, day_dir);
+    }
+}
+
+pub struct NoopNotifier;
+
+impl Notifier for NoopNotifier {
+    fn notify_batch(&self, _date: &str, _files: &[String], _day_dir: &Path) {}
+}
 
 fn summary(id: bool, date: &str, files: &[String]) -> String {
     match (id, files) {
@@ -15,37 +34,34 @@ fn summary(id: bool, date: &str, files: &[String]) -> String {
 }
 
 fn action_label(id: bool) -> &'static str {
-    if id { "default=Buka folder" } else { "default=Open folder" }
+    if id { "Buka folder" } else { "Open folder" }
 }
 
-pub fn notify_batch(bin: &str, date: &str, files: &[String], day_dir: &Path) {
+pub fn notify_batch(date: &str, files: &[String], day_dir: &Path) {
     let id = lang_is_id();
     let summary = summary(id, date, files);
-    let action = action_label(id);
-    let bin = bin.to_owned();
-    let day_dir: PathBuf = day_dir.to_owned();
-    tokio::spawn(async move {
-        let child = Command::new(&bin)
-            .arg("-a")
-            .arg("Pink")
-            .arg("-i")
-            .arg("io.github.harikahono.Pink")
-            .arg("--action")
-            .arg(action)
-            .arg("Pink")
-            .arg(&summary)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn();
-        let Ok(child) = child else {
+    let label = action_label(id);
+    let day_dir = day_dir.to_owned();
+    std::thread::spawn(move || {
+        let mut notification = Notification::new();
+        notification
+            .appname("Pink")
+            .summary("Pink")
+            .body(&summary)
+            .icon(APP_ID)
+            .action("default", label);
+        #[cfg(target_os = "windows")]
+        notification.app_id(APP_ID);
+        let Ok(handle) = notification.show() else {
             return;
         };
-        let Ok(output) = child.wait_with_output().await else {
-            return;
-        };
-        if String::from_utf8_lossy(&output.stdout).trim() == "default" {
-            let _ = Command::new("xdg-open").arg(&day_dir).spawn();
-        }
+        let _ = handle.wait_for_response(|response: &NotificationResponse| {
+            let open = response.is_default_action()
+                || matches!(response, NotificationResponse::Action(action) if action.as_str() == "default");
+            if open {
+                let _ = opener::open(&day_dir);
+            }
+        });
     });
 }
 
@@ -63,10 +79,11 @@ mod tests {
         assert_eq!(summary(false, "2026-12-19", &many), "3 files received in ~/Drops/2026-12-19");
     }
 
-    #[tokio::test]
-    async fn missing_binary_is_ignored() {
+    #[test]
+    fn noop_notifier_is_silent() {
         let files = vec!["a.png".to_owned()];
-        notify_batch("pink-test-no-such-notify-binary", "2026-12-19", &files, Path::new("/tmp"));
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        NoopNotifier.notify_batch("2026-12-19", &files, Path::new("/tmp"));
+        assert_eq!(action_label(true), "Buka folder");
+        assert_eq!(action_label(false), "Open folder");
     }
 }

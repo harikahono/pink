@@ -1,11 +1,15 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Multipart, Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router, middleware};
+use qrcode::render::svg;
 use serde::Deserialize;
 use tokio::io::AsyncWriteExt;
 
@@ -15,6 +19,7 @@ const UNAUTH_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Pink</title
 <p>Open the QR code in the Pink panel applet and scan it to sign in.</p>";
 
 const UI_HTML: &str = include_str!("web/index.html");
+const QR_HTML: &str = include_str!("web/qr.html");
 const FAVICON: &[u8] = include_bytes!("../../assets/favicon.ico");
 const ICON_192: &[u8] = include_bytes!("../../assets/pink-192.png");
 
@@ -88,7 +93,7 @@ async fn upload(State(state): State<AppState>, mut multipart: Multipart) -> Resp
         let (part, file) = match store::create_part(&dir) {
             Ok(v) => v,
             Err(err) => {
-                eprintln!("pink: cannot create part file: {err}");
+                pink::log(&format!("pink: cannot create part file: {err}"));
                 cleanup_parts(&pending);
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
             }
@@ -102,7 +107,7 @@ async fn upload(State(state): State<AppState>, mut multipart: Multipart) -> Resp
             match field.chunk().await {
                 Ok(Some(chunk)) => {
                     if let Err(err) = file.write_all(&chunk).await {
-                        eprintln!("pink: write failed: {err}");
+                        pink::log(&format!("pink: write failed: {err}"));
                         cleanup_parts(&pending);
                         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
                     }
@@ -120,7 +125,7 @@ async fn upload(State(state): State<AppState>, mut multipart: Multipart) -> Resp
             return (StatusCode::PAYLOAD_TOO_LARGE, "upload too large").into_response();
         }
         if let Err(err) = file.sync_all().await {
-            eprintln!("pink: sync failed: {err}");
+            pink::log(&format!("pink: sync failed: {err}"));
         }
         drop(file);
         match store::finish_upload(&part, &dir, &name) {
@@ -129,7 +134,7 @@ async fn upload(State(state): State<AppState>, mut multipart: Multipart) -> Resp
                 stored.push(dest.file_name().unwrap().to_string_lossy().into_owned());
             }
             Err(err) => {
-                eprintln!("pink: finish upload failed: {err}");
+                pink::log(&format!("pink: finish upload failed: {err}"));
                 cleanup_parts(&pending);
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
             }
@@ -141,7 +146,7 @@ async fn upload(State(state): State<AppState>, mut multipart: Multipart) -> Resp
     }
 
     let date_str = date.format("%Y-%m-%d").to_string();
-    notify::notify_batch(&state.notify_bin, &date_str, &stored, &dir);
+    state.notifier.notify_batch(&date_str, &stored, &dir);
 
     (
         StatusCode::CREATED,
@@ -157,10 +162,72 @@ async fn list_files(State(state): State<AppState>) -> Response {
     match store::list_all(&state.drops_dir) {
         Ok(groups) => Json(serde_json::json!({ "groups": groups })).into_response(),
         Err(err) => {
-            eprintln!("pink: list failed: {err}");
+            pink::log(&format!("pink: list failed: {err}"));
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
+}
+
+fn qr_payload(ip: Ipv4Addr, token: &str) -> String {
+    format!("http://{ip}:{PORT}/?t={token}")
+}
+
+fn qr_svg(payload: &str) -> Option<String> {
+    let code = qrcode::QrCode::new(payload.as_bytes()).ok()?;
+    let rendered = code
+        .render::<svg::Color>()
+        .min_dimensions(240, 240)
+        .dark_color(svg::Color("#141013"))
+        .light_color(svg::Color("#ffffff"))
+        .build();
+    Some(
+        rendered
+            .split_once("<svg")
+            .map(|(_, rest)| format!("<svg{rest}"))
+            .unwrap_or(rendered),
+    )
+}
+
+fn accept_language_is_id(value: Option<&str>) -> bool {
+    value
+        .and_then(|v| v.split(',').next())
+        .map(|tag| tag.split(';').next().unwrap_or("").trim())
+        .is_some_and(pink::locale_is_id)
+}
+
+fn render_qr_page(lang_id: bool, payload: Option<&str>) -> String {
+    let (lang, hint) = match (lang_id, payload) {
+        (true, Some(_)) => ("id", "Scan kode ini pakai kamera HP."),
+        (false, Some(_)) => ("en", "Scan this code with your phone's camera."),
+        (true, None) => ("id", "Tidak ada alamat LAN. Sambungkan ke WiFi atau hotspot."),
+        (false, None) => ("en", "No LAN address found. Connect to WiFi or hotspot."),
+    };
+    let qr = payload.and_then(qr_svg).unwrap_or_default();
+    QR_HTML
+        .replace("{{lang}}", lang)
+        .replace("{{hint}}", hint)
+        .replace("{{qr}}", &qr)
+}
+
+async fn qr(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if !addr.ip().is_loopback() {
+        return (StatusCode::FORBIDDEN, "forbidden").into_response();
+    }
+    let lang_id = accept_language_is_id(
+        headers
+            .get(header::ACCEPT_LANGUAGE)
+            .and_then(|v| v.to_str().ok()),
+    );
+    let payload = pink::local_ip().map(|ip| qr_payload(ip, &state.token));
+    (
+        [(header::CACHE_CONTROL, "no-store")],
+        Html(render_qr_page(lang_id, payload.as_deref())),
+    )
+        .into_response()
 }
 
 fn content_type_for(name: &str) -> &'static str {
@@ -179,7 +246,7 @@ fn content_type_for(name: &str) -> &'static str {
 
 async fn download(
     State(state): State<AppState>,
-    Path((date, name)): Path<(String, String)>,
+    AxumPath((date, name)): AxumPath<(String, String)>,
 ) -> Response {
     if chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d").is_err() {
         return (StatusCode::BAD_REQUEST, "bad date").into_response();
@@ -215,29 +282,77 @@ fn app(state: AppState) -> Router {
         ));
     Router::new()
         .route("/", get(root))
+        .route("/qr", get(qr))
         .route("/favicon.ico", get(favicon))
         .route("/icon-192.png", get(icon_192))
         .merge(protected)
         .with_state(state)
 }
 
+fn probe_running(addr: SocketAddr) -> bool {
+    use std::io::{Read, Write};
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(500))
+    else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(500)));
+    if stream
+        .write_all(b"GET / HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
+        .is_err()
+    {
+        return false;
+    }
+    let mut buf = [0u8; 256];
+    let n = stream.read(&mut buf).unwrap_or(0);
+    let body = String::from_utf8_lossy(&buf[..n]);
+    body.starts_with("HTTP/1.0 200") && body.contains("Pink")
+}
+
+fn wants_open(args: &[String]) -> bool {
+    args.get(1).map(String::as_str) == Some("open")
+}
+
+fn open_qr() -> i32 {
+    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, PORT));
+    if !probe_running(addr) {
+        pink::log(&format!(
+            "pink: server is not running on port {PORT}; start it or install the service"
+        ));
+        return 1;
+    }
+    if let Err(err) = opener::open(format!("http://127.0.0.1:{PORT}/qr")) {
+        pink::log(&format!("pink: cannot open browser: {err}"));
+        return 1;
+    }
+    0
+}
+
 #[tokio::main]
 async fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if wants_open(&args) {
+        std::process::exit(open_qr());
+    }
     let token = auth::load_or_create_token().expect("load or create token");
     let state = AppState {
         token: Arc::new(token),
         drops_dir: pink::home_dir().join("Drops"),
-        notify_bin: "notify-send".to_owned(),
+        notifier: Arc::new(notify::NativeNotifier),
     };
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", PORT)).await {
         Ok(listener) => listener,
         Err(err) => {
-            eprintln!("pink: cannot bind 0.0.0.0:{PORT}: {err} (is port {PORT} already in use?)");
+            pink::log(&pink::bind_error(PORT, err));
             std::process::exit(1);
         }
     };
-    eprintln!("Pink listening on port {PORT}");
-    axum::serve(listener, app(state)).await.unwrap();
+    pink::log(&format!("Pink listening on port {PORT}"));
+    let service = app(state).into_make_service_with_connect_info::<SocketAddr>();
+    let result = axum::serve(listener, service).await;
+    if let Err(err) = result {
+        pink::log(&format!("pink: server stopped: {err}"));
+        std::process::exit(1);
+    }
 }
 
 #[cfg(test)]
@@ -252,7 +367,7 @@ mod tests {
         AppState {
             token: Arc::new(token.to_owned()),
             drops_dir: std::env::temp_dir().join("pink-test-drops"),
-            notify_bin: "pink-test-no-notify".to_owned(),
+            notifier: Arc::new(notify::NoopNotifier),
         }
     }
 
@@ -261,7 +376,7 @@ mod tests {
         AppState {
             token: Arc::new(token.to_owned()),
             drops_dir,
-            notify_bin: "pink-test-no-notify".to_owned(),
+            notifier: Arc::new(notify::NoopNotifier),
         }
     }
 
@@ -307,6 +422,16 @@ mod tests {
         Request::builder()
             .method(method)
             .uri(uri)
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    fn qr_request(peer: &str, accept_language: &str) -> Request<Body> {
+        let addr: SocketAddr = peer.parse().unwrap();
+        Request::builder()
+            .uri("/qr")
+            .header(header::ACCEPT_LANGUAGE, accept_language)
+            .extension(ConnectInfo(addr))
             .body(Body::empty())
             .unwrap()
     }
@@ -513,6 +638,55 @@ mod tests {
             }
         }
         std::fs::remove_dir_all(&drops).ok();
+    }
+
+    #[tokio::test]
+    async fn qr_loopback_renders_svg_and_payload() {
+        let ip = pink::local_ip();
+        let payload = ip.map(|ip| qr_payload(ip, "secret"));
+        let html = render_qr_page(false, payload.as_deref());
+        assert!(html.contains("<svg"));
+        if let Some(payload) = payload {
+            assert!(html.contains(&qr_svg(&payload).unwrap()));
+            assert!(!html.contains(&payload));
+        }
+        let request = qr_request("[::1]:50000", "en-US");
+        let res = send(app(state("secret")), request).await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = body_text(res).await;
+        assert!(body.contains("<svg"));
+        assert!(body.contains("Scan this code"));
+    }
+
+    #[tokio::test]
+    async fn qr_non_loopback_is_forbidden_without_token() {
+        let request = qr_request("192.168.1.50:50000", "en-US");
+        let res = send(app(state("secret")), request).await;
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+        let body = body_text(res).await;
+        assert!(!body.contains("secret"));
+        assert!(!body.contains("<svg"));
+    }
+
+    #[tokio::test]
+    async fn qr_language_follows_accept_language() {
+        let res = send(app(state("secret")), qr_request("127.0.0.1:40000", "id-ID,id;q=0.9")).await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = body_text(res).await;
+        assert!(body.contains("lang=\"id\""));
+        assert!(body.contains("Scan kode ini"));
+        assert!(body.contains("#FE2A85"));
+        let res = send(app(state("secret")), qr_request("127.0.0.1:40000", "en-US")).await;
+        let body = body_text(res).await;
+        assert!(body.contains("lang=\"en\""));
+        assert!(body.contains("Scan this code"));
+    }
+
+    #[test]
+    fn open_subcommand_argument() {
+        assert!(wants_open(&["pink".to_owned(), "open".to_owned()]));
+        assert!(!wants_open(&["pink".to_owned()]));
+        assert!(!wants_open(&["pink".to_owned(), "other".to_owned()]));
     }
 
     #[tokio::test]

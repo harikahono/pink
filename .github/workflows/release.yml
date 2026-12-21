@@ -45,8 +45,31 @@ jobs:
           name: binaries-${{ matrix.arch }}
           path: dist/*
 
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release -p pink
+
+      - name: Stage artifacts
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/release/pink.exe dist/pink-windows-x86_64.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binaries-windows-x86_64
+          path: dist/*
+
   publish:
-    needs: build
+    needs: [build, build-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -61,6 +84,7 @@ jobs:
           cp pink-applet/resources/pink.service dist/
           cp pink-applet/resources/app.desktop dist/
           cp pink-applet/resources/app.metainfo.xml dist/
+          cp pink-applet/resources/io.github.harikahono.Pink.task.xml dist/
           cp assets/pink-256.png dist/
           cp assets/pink-symbolic.svg dist/
 

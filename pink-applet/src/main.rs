@@ -1,4 +1,4 @@
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -55,17 +55,8 @@ fn read_token() -> Option<String> {
     if token.is_empty() { None } else { Some(token.to_owned()) }
 }
 
-fn local_ip() -> Option<Ipv4Addr> {
-    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
-    socket.connect("8.8.8.8:80").ok()?;
-    match socket.local_addr().ok()?.ip() {
-        IpAddr::V4(ip) if !ip.is_loopback() => Some(ip),
-        _ => None,
-    }
-}
-
 fn bootstrap_url() -> Option<String> {
-    let ip = local_ip()?;
+    let ip = pink::local_ip()?;
     let token = read_token()?;
     Some(format!("http://{ip}:{}/?t={token}", pink::PORT))
 }
@@ -101,7 +92,7 @@ fn server_addr() -> SocketAddr {
 }
 
 fn open_with_xdg(target: &Path) {
-    let _ = std::process::Command::new("xdg-open").arg(target).spawn();
+    let _ = pink::open_path(target);
 }
 
 fn action_button<'a>(

@@ -48,9 +48,5 @@ install -Dm0644 "$TMP/pink-symbolic.svg" "$SHARE_DIR/icons/hicolor/scalable/apps
 systemctl --user daemon-reload
 systemctl --user enable --now pink
 
-for cmd in notify-send xdg-open; do
-  command -v "$cmd" >/dev/null 2>&1 || echo "pink: warning: '$cmd' not found (optional)" >&2
-done
-
 echo "pink: installed. Add the applet from COSMIC Settings > Desktop > Panel."
 echo "pink: server: systemctl --user status pink"

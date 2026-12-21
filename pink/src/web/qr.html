@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FE2A85" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141013" media="(prefers-color-scheme: dark)">
+<title>Pink</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f7f4f5;
+    --surface: #ffffff;
+    --text: #1b1418;
+    --muted: #63555c;
+    --border: #e6dde1;
+    --accent: #FE2A85;
+    --radius: 14px;
+    --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141013;
+      --surface: #1d171b;
+      --text: #f4edf1;
+      --muted: #b3a3ab;
+      --border: #322830;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 var(--font);
+    -webkit-font-smoothing: antialiased;
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    padding: 24px 16px;
+  }
+  ::selection { background: var(--accent); color: #2a0616; }
+  main { width: min(360px, 100%); }
+  header { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; }
+  header img { width: 32px; height: 32px; border-radius: 9px; display: block; }
+  header h1 { font-size: 1.25rem; font-weight: 650; letter-spacing: -0.01em; margin: 0; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px;
+    text-align: center;
+  }
+  .qr { background: #ffffff; border-radius: 10px; overflow: hidden; }
+  .qr svg { display: block; width: 100%; height: auto; }
+  .hint { margin: 14px 4px 0; color: var(--muted); font-size: 0.95rem; text-wrap: balance; }
+  .hint strong { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="/icon-192.png" alt="">
+    <h1>Pink</h1>
+  </header>
+  <section class="card">
+    <div class="qr">{{qr}}</div>
+    <p class="hint">{{hint}}</p>
+  </section>
+</main>
+</body>
+</html>
