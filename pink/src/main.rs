@@ -244,27 +244,57 @@ fn content_type_for(name: &str) -> &'static str {
     }
 }
 
+fn valid_date(date: &str) -> bool {
+    chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.contains('\0')
+        && store::is_visible(name)
+}
+
 async fn download(
     State(state): State<AppState>,
     AxumPath((date, name)): AxumPath<(String, String)>,
 ) -> Response {
-    if chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d").is_err() {
-        return (StatusCode::BAD_REQUEST, "bad date").into_response();
-    }
-    if name.is_empty()
-        || name == "."
-        || name == ".."
-        || name.contains('/')
-        || name.contains('\\')
-        || name.contains('\0')
-        || !store::is_visible(&name)
-    {
-        return (StatusCode::BAD_REQUEST, "bad name").into_response();
+    if !valid_date(&date) || !valid_name(&name) {
+        return (StatusCode::BAD_REQUEST, "bad date or name").into_response();
     }
     let path = state.drops_dir.join(&date).join(&name);
     match tokio::fs::read(&path).await {
         Ok(bytes) => ([ (header::CONTENT_TYPE, content_type_for(&name)) ], bytes).into_response(),
         Err(_) => (StatusCode::NOT_FOUND, "not found").into_response(),
+    }
+}
+
+async fn delete_file(
+    State(state): State<AppState>,
+    AxumPath((date, name)): AxumPath<(String, String)>,
+) -> Response {
+    if !valid_date(&date) || !valid_name(&name) {
+        return (StatusCode::BAD_REQUEST, "bad date or name").into_response();
+    }
+    let path = state.drops_dir.join(&date).join(&name);
+    match tokio::fs::remove_file(&path).await {
+        Ok(()) => {
+            // best-effort: prune the day folder once empty
+            if let Some(day) = path.parent() {
+                let _ = tokio::fs::remove_dir(day).await;
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            (StatusCode::NOT_FOUND, "not found").into_response()
+        }
+        Err(err) => {
+            pink::log(&format!("pink: delete failed: {err}"));
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
     }
 }
 
@@ -275,7 +305,7 @@ fn app(state: AppState) -> Router {
             post(upload).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
         )
         .route("/api/files", get(list_files))
-        .route("/f/{date}/{name}", get(download))
+        .route("/f/{date}/{name}", get(download).delete(delete_file))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,
@@ -460,10 +490,60 @@ mod tests {
             ("GET", "/api/files"),
             ("POST", "/upload"),
             ("GET", "/f/2026-12-19/a.png"),
+            ("DELETE", "/f/2026-12-19/a.png"),
         ] {
             let res = send(app(state("secret")), req(method, uri)).await;
             assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "{method} {uri}");
         }
+    }
+
+    #[tokio::test]
+    async fn delete_removes_file_and_prunes_empty_day_dir() {
+        let state = state_with_dir("secret");
+        let day = state.drops_dir.join("2026-12-19");
+        std::fs::create_dir_all(&day).unwrap();
+        std::fs::write(day.join("a.png"), b"AAA").unwrap();
+        std::fs::write(day.join("b.txt"), b"BBB").unwrap();
+
+        let delete = |uri: &str| {
+            Request::builder()
+                .method("DELETE")
+                .uri(uri)
+                .header(header::COOKIE, "pink_token=secret")
+                .body(Body::empty())
+                .unwrap()
+        };
+
+        let res = send(app(state.clone()), delete("/f/2026-12-19/a.png")).await;
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+        assert!(!day.join("a.png").exists());
+        assert!(day.exists(), "day folder stays while it has files");
+
+        let res = send(app(state), delete("/f/2026-12-19/b.txt")).await;
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+        assert!(!day.exists(), "empty day folder is pruned");
+    }
+
+    #[tokio::test]
+    async fn delete_missing_is_404_and_bad_names_are_400() {
+        let state = state_with_dir("secret");
+        std::fs::create_dir_all(state.drops_dir.join("2026-12-19")).unwrap();
+
+        let delete = |uri: &str| {
+            Request::builder()
+                .method("DELETE")
+                .uri(uri)
+                .header(header::COOKIE, "pink_token=secret")
+                .body(Body::empty())
+                .unwrap()
+        };
+
+        let res = send(app(state.clone()), delete("/f/2026-12-19/none.png")).await;
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        let res = send(app(state.clone()), delete("/f/2026-13-40/a.png")).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let res = send(app(state), delete("/f/2026-12-19/..")).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

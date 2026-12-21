@@ -22,7 +22,7 @@ The server SHALL persist a random 128-bit or stronger token in `~/.config/pink/t
 - **THEN** the server responds with an error status and sets no cookie
 
 ### Requirement: All data routes require authentication
-The server SHALL require a valid session cookie for `POST /upload`, `GET /api/files`, and `GET /f/<date>/<name>`. Unauthenticated requests to data routes SHALL be rejected with `401` and SHALL NOT reveal file names or accept uploads. An unauthenticated `GET /` SHALL return only a minimal page instructing the user to scan the QR code.
+The server SHALL require a valid session cookie for `POST /upload`, `GET /api/files`, `GET /f/<date>/<name>`, and `DELETE /f/<date>/<name>`. Unauthenticated requests to data routes SHALL be rejected with `401` and SHALL NOT reveal file names or accept uploads. An unauthenticated `GET /` SHALL return only a minimal page instructing the user to scan the QR code.
 
 #### Scenario: Unauthenticated list rejected
 - **WHEN** a client without a valid cookie requests `GET /api/files`
@@ -124,8 +124,23 @@ The server SHALL listen on `0.0.0.0` port `7465`. If the port is already in use,
 - **WHEN** another process is already listening on port `7465` and the server starts
 - **THEN** it fails to start with an error stating that port `7465` is in use
 
+### Requirement: Delete removes a stored copy
+An authenticated `DELETE /f/<date>/<name>` SHALL remove that file from `~/Drops/<date>/` and respond `204`; a missing file SHALL be `404` and an invalid date or name `400`. When the day folder becomes empty, the server SHALL remove the folder. The delete action touches only the `~/Drops` copy; files elsewhere on the server's filesystem are unchanged.
+
+#### Scenario: Delete a stored file
+- **WHEN** an authenticated client deletes `shot.png` from `~/Drops/2026-12-19/`
+- **THEN** the response is `204`, the file is gone from the listing, and an empty `2026-12-19` folder is removed
+
+#### Scenario: Delete missing file
+- **WHEN** an authenticated client deletes a name that does not exist
+- **THEN** the server responds `404`
+
+#### Scenario: Delete from the UI
+- **WHEN** a user taps the delete action on a row in the web UI
+- **THEN** the file disappears from the list after the request succeeds
+
 ### Requirement: Embedded web UI supports upload and browsing
-The server SHALL serve an embedded single-page UI with a multi-file upload control that also accepts drag and drop, upload progress, and a file list grouped by date with image thumbnails and download links. The UI SHALL follow the browser's language (Indonesian for `id*`, otherwise English) and color scheme (light or dark), using `#FE2A85` as the accent color. The UI SHALL NOT offer delete, rename, or full-screen preview.
+The server SHALL serve an embedded single-page UI with a multi-file upload control that also accepts drag and drop, upload progress, and a file list grouped by date with image thumbnails, download links, and a per-file delete action. The UI SHALL follow the browser's language (Indonesian for `id*`, otherwise English) and color scheme (light or dark), using `#FE2A85` as the accent color. The UI SHALL NOT offer rename or full-screen preview.
 
 #### Scenario: Upload and see new file
 - **WHEN** an authenticated user selects files in the UI and uploads them
