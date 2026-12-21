@@ -35,10 +35,15 @@ contain the token or the QR.
 - **THEN** the server responds `403` and the body contains no token or QR code
 
 ### Requirement: QR page follows language and theme
-The QR page SHALL follow the browser's language (Indonesian for `id*`, otherwise
-English) and color scheme (light or dark), using `#FE2A85` as the accent color, and
-SHALL tell the user to scan the code with their phone.
+The QR page SHALL follow the request's `Accept-Language` header (Indonesian for
+`id*`, otherwise English) and the browser's color scheme (light or dark), using
+`#FE2A85` as the accent color, and SHALL tell the user to scan the code with their
+phone.
 
 #### Scenario: Dark Indonesian browser
-- **WHEN** the browser reports Indonesian and a dark color scheme
+- **WHEN** the request sends `Accept-Language: id` and the browser reports a dark color scheme
 - **THEN** the page text is Indonesian and rendered in the dark palette with `#FE2A85` accents
+
+#### Scenario: English fallback
+- **WHEN** the request sends `Accept-Language: en-US` or no language header
+- **THEN** the page text is English and the QR code is still rendered

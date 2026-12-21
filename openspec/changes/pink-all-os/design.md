@@ -34,9 +34,14 @@ decisions below.
 - **Notify**: crate `notify-rust` 4.19: Linux D-Bus, macOS `NSUserNotificationCenter`
   (works from a plain CLI binary without a bundle; deprecated by Apple but functional),
   Windows WinRT toast. Use `.action("default", ...)` + `wait_for_action` →
-  `opener::open(day_dir)`. On Windows set `.app_id("io.github.harikahono.Pink")`
-  (AUMID); the installer registers it in `HKCU\Software\Classes\AppUserModelId` so the
-  toast shows as Pink, not "Windows PowerShell".
+  `opener::open(day_dir)`. Each notification runs on its own OS thread
+  (`std::thread::spawn`): `show()` then `wait_for_action`, because
+  `wait_for_action` blocks until the toast is clicked or closed and the upload
+  handler must not wait for it. On Windows set `.app_id("io.github.harikahono.Pink")`
+  (AUMID); the installer registers it in `HKCU\Software\Classes\AppUserModelId` and
+  creates a Start Menu shortcut carrying the same AUMID so the toast shows as Pink,
+  not "Windows PowerShell". Click activation on unpackaged Windows is best-effort
+  (original plan: verify on a real Windows machine; no COM activator in scope).
   Alternative (`tauri-plugin-notification`): drags Tauri runtime; rejected.
 - **Local IP**: `local_ip()` moves from applet into `pink` lib (UDP connect trick),
   shared by applet and `pink open`.
@@ -54,57 +59,64 @@ decisions below.
   render for loopback. Non-loopback sees no token.
 - QR payload: `http://<lan-ip>:7465/?t=<token>`; rendered server-side as inline SVG
   with crate `qrcode` 0.14 (`code.render::<svg::Color>()`), embedded in `qr.html`
-  (new `pink/src/web/qr.html`, `include_str!` like the main UI). Page follows browser
-  language and `prefers-color-scheme`, accent `#FE2A85`, instructs "scan with your
-  phone".
+  (new `pink/src/web/qr.html`, `include_str!` like the main UI). The page language
+  follows the server-side `Accept-Language` header (`id*` → Indonesian, otherwise
+  English), the color scheme follows `prefers-color-scheme`, accent `#FE2A85`, and
+  the page tells the user to scan the code with their phone.
 - The applet remains; it does not call `/qr`.
 
 ### 3. Per-OS lifecycle templates in `pink-applet/resources/`
-- **macOS** `io.github.harikahono.Pink.plist` → `~/Library/LaunchAgents/`:
-  `Label io.github.harikahono.Pink`, `ProgramArguments [<bin>/pink]`, `RunAtLoad true`,
-  `KeepAlive {SuccessfulExit: false}` (restart on crash, stay stopped on clean quit),
-  `ThrottleInterval 10`, `ProcessType Interactive`, `LimitLoadToSessionType Aqua`,
-  `StandardOutPath/ErrorPath ~/Library/Logs/pink.log`, explicit `EnvironmentVariables`
-  (`PATH`, `HOME`) because launchd does not inherit the shell env. Managed with
-  `launchctl bootstrap gui/$(id -u) <plist>` / `bootout gui/$(id -u)/io.github.harikahono.Pink`
-  (`load`/`unload` are deprecated).
+- **macOS (deferred)**: `io.github.harikahono.Pink.plist` → `~/Library/LaunchAgents/`
+  (design kept for the later macOS change): `Label io.github.harikahono.Pink`,
+  `ProgramArguments [<bin>/pink]`, `RunAtLoad true`, `KeepAlive {SuccessfulExit: false}`
+  (restart on crash, stay stopped on clean quit), `ThrottleInterval 10`,
+  `ProcessType Interactive`, `LimitLoadToSessionType Aqua`, `StandardOutPath/ErrorPath
+  ~/Library/Logs/pink.log`, explicit `EnvironmentVariables` (`PATH`, `HOME`) because
+  launchd does not inherit the shell env. Managed with
+  `launchctl bootstrap gui/$(id -u) <plist>` /
+  `bootout gui/$(id -u)/io.github.harikahono.Pink` (`load`/`unload` are deprecated).
   macOS 15+ Local Network Privacy exempts listening for incoming connections (per
   Apple TN3179), so no `.app` bundle is planned; if a real Mac shows a prompt, the
   fallback is a minimal `.app` + `NSLocalNetworkUsageDescription` +
   `AssociatedBundleIdentifiers` (deferred, not in tasks).
 - **Windows** `io.github.harikahono.Pink.task.xml`:
-  `LogonTrigger` for the current user (`InteractiveToken`), action `pink.exe`,
+  `LogonTrigger` for the current user (`InteractiveToken`), action `pink.exe` directly,
   settings: `MultipleInstancesPolicy IgnoreNew`, `DisallowStartIfOnBatteries false`,
   `StopIfGoingOnBatteries false`, `ExecutionTimeLimit PT0S`, and a repetition trigger
   every 1 minute indefinitely = watchdog (Task Scheduler's `RestartOnFailure` does
   not fire on non-zero process exits). Deleted with `Unregister-ScheduledTask`.
   A Windows Service is rejected: session 0 cannot toast or show UI.
-- **Logs**: Linux keeps the journal. macOS uses launchd's `StandardOutPath`. Windows
-  redirects stderr to `%LOCALAPPDATA%\Pink\pink.log` (either via the task action
-  wrapper `cmd /c pink.exe >> log 2>&1` or logging inside the binary when
-  `PINK_LOG` is set; design picks the task action wrapper to keep the binary simple).
+- **Logs**: Linux keeps the journal. macOS uses launchd's `StandardOutPath` (deferred).
+  Windows writes its own log to `%LOCALAPPDATA%\Pink\pink.log` when built for Windows
+  (a small `cfg(windows)` tee on startup so `eprintln!` lines still land in the file),
+  so the task action stays a plain `pink.exe` with no `cmd /c` quoting or `%VAR%`
+  expansion problems. The release build uses `windows_subsystem = "windows"` so the
+  logon task and watchdog restarts show no console window; `pink open` still writes
+  its error to the inherited stderr.
 - Port-conflict message stays as-is (`cannot bind 0.0.0.0:7465 ... is port 7465 already in use?`).
 
 ### 4. Release CI + installers
+- Scope now: **Windows x64** next to the existing Linux release; the macOS jobs,
+  `install.sh` Darwin branch, and macOS verification are deferred with the macOS
+  tasks (kept in this change as `[~] deferred` so the plan is not lost).
 - `.github/workflows/release.yml` jobs: Linux (`ubuntu-latest`, `ubuntu-24.04-arm`,
-  build `-p pink -p pink-applet`), macOS (`macos-latest` arm64 → `pink-macos-aarch64`,
-  `macos-15-intel` → `pink-macos-x86_64`, build `-p pink`), Windows
-  (`windows-latest` → `pink-windows-x86_64.exe`, build `-p pink`). Shared resources +
-  plist/task XML published once; `SHA256SUMS` covers all.
+  build `-p pink -p pink-applet`) unchanged; new Windows job (`windows-latest` →
+  `pink-windows-x86_64.exe`, build `-p pink`) uploading the task XML template as a
+  shared resource; `SHA256SUMS` covers all. macOS jobs
+  (`macos-latest` → `pink-macos-aarch64`, `macos-15-intel` → `pink-macos-x86_64`,
+  build `-p pink`) are deferred.
 - Test matrix (new `.github/workflows/ci.yml`): Linux `cargo test --workspace` +
-  clippy; macOS arm64/x64 + Windows `cargo test -p pink` (applet excluded, libcosmic is
-  Linux-only). `--workspace` on non-Linux fails, so the workflow uses `-p pink`.
-- `scripts/install.sh`: branch on `uname -s` (Linux/Darwin) and `uname -m`
-  (x86_64/aarch64); downloads the matching asset; checksum check against the matching
-  lines; Linux installs applet files + systemd unit (existing behavior); macOS writes
-  the plist to `~/Library/LaunchAgents/`, `launchctl bootstrap`, `kickstart`.
+  clippy; Windows `cargo test -p pink` + clippy (applet excluded, libcosmic is
+  Linux-only). macOS jobs are deferred.
 - `scripts/install.ps1`: download `pink-windows-x86_64.exe`, copy to
   `%LOCALAPPDATA%\Programs\Pink\pink.exe`, add to user PATH (`[Environment]::SetEnvironmentVariable`
-  via `HKCU\Environment`), create Start Menu shortcut with `System.AppUserModel.ID` =
-  `io.github.harikahono.Pink` (for toasts), register AUMID registry key (DisplayName,
-  IconUri), register the logon task with the XML template, start it. `uninstall.ps1`
-  reverses it; `~/Drops` and `%APPDATA%\pink\token` are kept. Windows Firewall note in
-  README (allow Private when prompted on first bind).
+  via `HKCU\Environment`), create Start Menu shortcut whose target is
+  `pink.exe open` (so the Start Menu entry opens the QR page instead of starting a
+  second server that would hit the port conflict) with `System.AppUserModel.ID` =
+  `io.github.harikahono.Pink`, register the AUMID registry key (`DisplayName`,
+  `IconUri`), register the logon task from the XML template, start it.
+  `uninstall.ps1` reverses it; `~/Drops` and `%APPDATA%\pink\token` are kept.
+  Windows Firewall note in README (allow Private when prompted on first bind).
 - `justfile`: unchanged for Linux dev (`just install`); README says non-Linux builds
   with `cargo build -p pink`.
 
@@ -114,10 +126,17 @@ decisions below.
 
 ## Risks / Trade-offs
 
-- [Windows toast click actions only work while the toast is visible] -> acceptable;
-  notification still shows and file is stored; README notes.
+- [Windows toast click actions only work while the toast is visible; unpackaged apps
+  may not get the in-process activation callback without a COM activator] -> best-effort:
+  notification still shows and file is stored; verify on a real Windows machine;
+  COM/protocol activator is out of scope. README notes it.
 - [Task Scheduler watchdog granularity is 1 minute] -> acceptable for a personal tool;
   if a faster restart is wanted, add `pink --watch` later (not in scope).
+- [Windows release uses the GUI subsystem] -> the logon task shows no console; release
+  `pink open` still prints errors to inherited stderr, and `cargo run -p pink` keeps
+  the console subsystem for development.
+- [macOS deferred] -> proposal/design/spec keep the macOS plan, tasks 3.1, part of 4.2/4.3,
+  5.1 and 6.3 are marked `[~] deferred`; macOS is revisited in a later change.
 - [macOS `NSUserNotificationCenter` is deprecated] -> works today from a CLI binary;
   if a future macOS removes it, move to `UNUserNotificationCenter` inside a `.app`
   bundle (would change distribution).
@@ -135,8 +154,11 @@ decisions below.
 
 1. Land portable core + `/qr` + `pink open` first; Linux behavior unchanged (token,
    drops, service); existing installs keep working after `just install`.
-2. Add macOS/Windows templates, installers, CI matrix; release next tag `v0.8.0`.
-3. Rollback: revert the tag and reinstall the previous assets; no data migration
+2. Add Windows task XML, `install.ps1`/`uninstall.ps1`, Windows job in release.yml and
+   ci.yml; release next tag `v0.8.0`.
+3. macOS templates, `install.sh` Darwin branch, macOS CI jobs and verification follow
+   in a later change (tasks marked `[~] deferred` here).
+4. Rollback: revert the tag and reinstall the previous assets; no data migration
    (`~/Drops` and token paths on Linux are unchanged).
 
 ## Open Questions
